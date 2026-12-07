@@ -1,63 +1,17 @@
 diff --git a/gpu-wddm/src/adapter.rs b/gpu-wddm/src/adapter.rs
-index 7998556..2652ed0 100644
+index 7998556..b6c9b96 100644
 --- a/gpu-wddm/src/adapter.rs
 +++ b/gpu-wddm/src/adapter.rs
-@@ -3269,15 +3269,23 @@ impl Adapter {
-             targets.push(target);
-             let output = state.outputs[target as usize].as_mut().ok_or(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_TARGET)?;
- 
--            let Some(current_mode) = output.modes.iter().position(|mode| mode.width == width && mode.height == height) else {
--                error!("{}: mode {}x{} does not exist on target {}", function!(), width, height, target);
-+            // The source mode is the desktop's orientation; a 90/270 rotation scans out
-+            // the same pixels as a target of the swapped size.
-+            let swap = matches!(path_info.ContentTransformation.Rotation,
-+                D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE90 |
-+                D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE270);
-+            let (tw, th) = if swap { (height, width) } else { (width, height) };
-+            debug!("{}: rotation {:?} -> scanout {}x{}", function!(), path_info.ContentTransformation.Rotation, tw, th);
-+
-+            let Some(current_mode) = output.modes.iter().position(|mode| mode.width == tw && mode.height == th) else {
-+                error!("{}: mode {}x{} does not exist on target {}", function!(), tw, th, target);
-                 return Err(NtStatus(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_SOURCE_MODE));
-             };
- 
-             output.current_mode = Some(current_mode);
- 
-             if let Some(flip_timer) = self.flip_timer.as_ref() {
--                flip_timer.inner.mode_sizes[target as usize].store(((width as u32 as u64) << 32) | (height as u32 as u64), Ordering::Release);
-+                flip_timer.inner.mode_sizes[target as usize].store(((tw as u32 as u64) << 32) | (th as u32 as u64), Ordering::Release);
-             }
-         }
- 
-@@ -3326,7 +3334,19 @@ impl Adapter {
-                     debug!("{}: creating new source modeset", function!());
-                     let source_mode_set = vidpn.create_new_source_mode_set_autorelease(path.VidPnSourceId)?;
- 
-+                    // A path pinned to 90/270 shows the desktop sideways: its source modes are
-+                    // the target modes with width and height swapped.
-+                    let swap = matches!(path.ContentTransformation.Rotation,
-+                        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE90 |
-+                        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE270);
-                     for mode in output.modes.iter() {
-+                        let swapped;
-+                        let mode = if swap {
-+                            swapped = MonitorMode { width: mode.height, height: mode.width, refresh_rate: mode.refresh_rate };
-+                            &swapped
-+                        } else {
-+                            mode
-+                        };
-                         debug!("{}: creating new mode: {:?}", function!(), mode);
- 
-                         for pixel_format in SUPPORTED_SOURCE_FORMATS {
-@@ -3413,9 +3433,11 @@ impl Adapter {
+@@ -3413,9 +3413,12 @@ impl Adapter {
  
                      content_transformation.RotationSupport = unsafe { zeroed() };
                      content_transformation.RotationSupport.set_Identity(true as _);
 -                    content_transformation.RotationSupport.set_Rotate90(false as _);
 -                    content_transformation.RotationSupport.set_Rotate180(false as _);
 -                    content_transformation.RotationSupport.set_Rotate270(false as _);
-+                    // DWM renders pre-rotated content into a primary of the target's
-+                    // orientation; the scanout only needs its size (commit_vidpn).
++                    // The source mode keeps the target's orientation for every rotation:
++                    // DWM renders the rotated desktop into it (pre-rotation), so the
++                    // scanout needs no change at all.
 +                    content_transformation.RotationSupport.set_Rotate90(true as _);
 +                    content_transformation.RotationSupport.set_Rotate180(true as _);
 +                    content_transformation.RotationSupport.set_Rotate270(true as _);
