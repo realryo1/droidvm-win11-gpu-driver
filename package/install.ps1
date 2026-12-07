@@ -47,6 +47,13 @@ try {
         pnputil /scan-devices | Write-Host
     }
 
+    # virtio-media (VPU) driver: binds only when the VM has VPU enabled (259 = staged, no device yet).
+    $mediaInf = Join-Path $Dir 'media\virtio_media.inf'
+    if (Test-Path $mediaInf) {
+        pnputil /add-driver "$mediaInf" /install | Write-Host
+        if ($LASTEXITCODE -notin 0, 3010, 259) { Write-Host "virtio-media install returned $LASTEXITCODE" }
+    }
+
     # Clear stale DXVK/Mesa shader caches across user & system profiles (including DWM)
     foreach ($cacheRoot in @(
         "$env:LOCALAPPDATA\dxvk",
