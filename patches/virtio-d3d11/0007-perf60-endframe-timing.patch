@@ -1,0 +1,61 @@
+--- a/d3d11_video.c
++++ b/d3d11_video.c
+@@ -10333,6 +10333,42 @@
+  * a frame and none was produced, so pretending otherwise would leave it with
+  * stale pixels. Nothing here blocks longer than the 1000 ms vm_get_frame
+  * timeout, and every path clears frame_open so the next BeginFrame can run. */
++/* PERF60 (fork patch 0007): a one-line summary of the serial decode path every 60
++ * shown pictures -- where an EndFrame spends its time (send, host wait, upload,
++ * the rest) and how long the client takes to come back with the next one.  Cheap
++ * enough to leave on: one INFO line per 2 s of 30 fps video, only when the log
++ * file is enabled at all. */
++static void decoder_perf_window(LONGLONG t_entry, double send_ms, double get_ms,
++                                double up_ms, UINT w, UINT h) {
++    static LONGLONG last_exit;
++    static UINT n, over33, over16;
++    static double sum_total, max_total, sum_send, sum_get, max_get, sum_up, max_up,
++                  sum_gap, max_gap;
++    LONGLONG t_exit = decoder_qpc_now();
++    double total = decoder_qpc_ms(t_entry, t_exit);
++    double gap = last_exit ? decoder_qpc_ms(last_exit, t_entry) : 0.0;
++
++    last_exit = t_exit;
++    n++;
++    sum_total += total; if (total > max_total) max_total = total;
++    sum_send += send_ms;
++    sum_get += get_ms; if (get_ms > max_get) max_get = get_ms;
++    sum_up += up_ms; if (up_ms > max_up) max_up = up_ms;
++    if (gap < 1000.0) { sum_gap += gap; if (gap > max_gap) max_gap = gap; }
++    if (total > 33.3) over33++;
++    if (total > 16.6) over16++;
++    if (n < 60)
++        return;
++    INFO("PERF60 %ux%u: endframe avg %.2f max %.2f ms (>16.6: %u, >33.3: %u) | send %.2f | "
++         "host_wait avg %.2f max %.2f | upload avg %.2f max %.2f | other %.2f | "
++         "client gap avg %.2f max %.2f ms", w, h, sum_total / n, max_total, over16, over33,
++         sum_send / n, sum_get / n, max_get, sum_up / n, max_up,
++         (sum_total - sum_send - sum_get - sum_up) / n, sum_gap / n, max_gap);
++    n = over33 = over16 = 0;
++    sum_total = max_total = sum_send = sum_get = max_get = sum_up = max_up = 0.0;
++    sum_gap = max_gap = 0.0;
++}
++
+ static VOID APIENTRY virtio_wddm_video_video_decoder_end_frame(
+     D3D10DDI_HDEVICE hDevice, D3D11_1DDI_HDECODE hDecode) {
+     VIRTIO_WDDM_Device *device = hDevice.pDrvPrivate;
+@@ -10374,6 +10410,7 @@
+     double up_ms = 0.0;
+     UINT64 frame_no = 0;
+     BOOL want_stats = FALSE;
++    LONGLONG t_entry = decoder_qpc_now();
+     /* P3-3: new-sequence detection (IDR heuristic + frame_num continuity). */
+     BOOL idr;
+     BOOL fn_gap;
+@@ -12555,6 +12592,7 @@
+                 (unsigned long)elapsed, info.Width, info.Height, stride, info.Size,
+                 send_ms, get_ms, up_ms);
+     }
++    decoder_perf_window(t_entry, send_ms, get_ms, up_ms, info.Width, info.Height);
+ }
+ 
+ /* Minimum answer to pfnQueryVideoCapabilities (2.0/2.1 table only). The runtime
