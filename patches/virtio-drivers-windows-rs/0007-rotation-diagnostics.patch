@@ -1,5 +1,5 @@
 diff --git a/gpu-wddm/src/adapter.rs b/gpu-wddm/src/adapter.rs
-index 2652ed0..5ddbcc9 100644
+index 2652ed0..a977f1a 100644
 --- a/gpu-wddm/src/adapter.rs
 +++ b/gpu-wddm/src/adapter.rs
 @@ -1042,6 +1042,50 @@ pub enum Interrupt {
@@ -89,7 +89,7 @@ index 2652ed0..5ddbcc9 100644
              error!("{}: failed to get topology: {:?}", function!(), e)
          )?;
  
-+        warn!("ROTDIAG cofunc: pivot {}", enum_cofunc_modality.EnumPivotType as i32);
++        warn!("ROTDIAG cofunc: pivot {}", enum_cofunc_modality.EnumPivotType.0);
 +        rotdiag_vidpn("cofunc-in", &vidpn);
          let mut path_info_iter = VidPnPathInfoIter::new(&topology)?;
          loop {
