@@ -1,0 +1,59 @@
+diff --git a/gpu-wddm/src/adapter.rs b/gpu-wddm/src/adapter.rs
+index 7998556..22b99d4 100644
+--- a/gpu-wddm/src/adapter.rs
++++ b/gpu-wddm/src/adapter.rs
+@@ -3269,15 +3269,23 @@ impl Adapter {
+             targets.push(target);
+             let output = state.outputs[target as usize].as_mut().ok_or(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_TARGET)?;
+ 
+-            let Some(current_mode) = output.modes.iter().position(|mode| mode.width == width && mode.height == height) else {
+-                error!("{}: mode {}x{} does not exist on target {}", function!(), width, height, target);
++            // The source mode is the desktop's orientation; a 90/270 rotation scans out
++            // the same pixels as a target of the swapped size.
++            let swap = matches!(path_info.ContentTransformation.Rotation,
++                D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE90 |
++                D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE270);
++            let (tw, th) = if swap { (height, width) } else { (width, height) };
++            debug!("{}: rotation {:?} -> scanout {}x{}", function!(), path_info.ContentTransformation.Rotation, tw, th);
++
++            let Some(current_mode) = output.modes.iter().position(|mode| mode.width == tw && mode.height == th) else {
++                error!("{}: mode {}x{} does not exist on target {}", function!(), tw, th, target);
+                 return Err(NtStatus(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_SOURCE_MODE));
+             };
+ 
+             output.current_mode = Some(current_mode);
+ 
+             if let Some(flip_timer) = self.flip_timer.as_ref() {
+-                flip_timer.inner.mode_sizes[target as usize].store(((width as u32 as u64) << 32) | (height as u32 as u64), Ordering::Release);
++                flip_timer.inner.mode_sizes[target as usize].store(((tw as u32 as u64) << 32) | (th as u32 as u64), Ordering::Release);
+             }
+         }
+ 
+@@ -3413,9 +3421,11 @@ impl Adapter {
+ 
+                     content_transformation.RotationSupport = unsafe { zeroed() };
+                     content_transformation.RotationSupport.set_Identity(true as _);
+-                    content_transformation.RotationSupport.set_Rotate90(false as _);
+-                    content_transformation.RotationSupport.set_Rotate180(false as _);
+-                    content_transformation.RotationSupport.set_Rotate270(false as _);
++                    // DWM renders pre-rotated content into a primary of the target's
++                    // orientation; the scanout only needs its size (commit_vidpn).
++                    content_transformation.RotationSupport.set_Rotate90(true as _);
++                    content_transformation.RotationSupport.set_Rotate180(true as _);
++                    content_transformation.RotationSupport.set_Rotate270(true as _);
+                     content_transformation.RotationSupport.set_Offset0(true as _);
+                     content_transformation.RotationSupport.set_Offset90(false as _);
+                     content_transformation.RotationSupport.set_Offset180(false as _);
+diff --git a/gpu-wddm/src/vidpn.rs b/gpu-wddm/src/vidpn.rs
+index 7fe1db6..d4d0013 100644
+--- a/gpu-wddm/src/vidpn.rs
++++ b/gpu-wddm/src/vidpn.rs
+@@ -909,6 +909,8 @@ pub fn check_vidpn_present_path(num_scanouts: u8, path: &D3DKMDT_VIDPN_PRESENT_P
+     match path.ContentTransformation.Rotation {
+         D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_IDENTITY |
+         D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE90 |
++        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE180 |
++        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE270 |
+         D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_NOTSPECIFIED |
+         D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_UNINITIALIZED => {},
+         _ => {
