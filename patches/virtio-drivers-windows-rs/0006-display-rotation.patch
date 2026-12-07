@@ -1,5 +1,5 @@
 diff --git a/gpu-wddm/src/adapter.rs b/gpu-wddm/src/adapter.rs
-index 7998556..22b99d4 100644
+index 7998556..2652ed0 100644
 --- a/gpu-wddm/src/adapter.rs
 +++ b/gpu-wddm/src/adapter.rs
 @@ -3269,15 +3269,23 @@ impl Adapter {
@@ -29,7 +29,27 @@ index 7998556..22b99d4 100644
              }
          }
  
-@@ -3413,9 +3421,11 @@ impl Adapter {
+@@ -3326,7 +3334,19 @@ impl Adapter {
+                     debug!("{}: creating new source modeset", function!());
+                     let source_mode_set = vidpn.create_new_source_mode_set_autorelease(path.VidPnSourceId)?;
+ 
++                    // A path pinned to 90/270 shows the desktop sideways: its source modes are
++                    // the target modes with width and height swapped.
++                    let swap = matches!(path.ContentTransformation.Rotation,
++                        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE90 |
++                        D3DKMDT_VIDPN_PRESENT_PATH_ROTATION::D3DKMDT_VPPR_ROTATE270);
+                     for mode in output.modes.iter() {
++                        let swapped;
++                        let mode = if swap {
++                            swapped = MonitorMode { width: mode.height, height: mode.width, refresh_rate: mode.refresh_rate };
++                            &swapped
++                        } else {
++                            mode
++                        };
+                         debug!("{}: creating new mode: {:?}", function!(), mode);
+ 
+                         for pixel_format in SUPPORTED_SOURCE_FORMATS {
+@@ -3413,9 +3433,11 @@ impl Adapter {
  
                      content_transformation.RotationSupport = unsafe { zeroed() };
                      content_transformation.RotationSupport.set_Identity(true as _);
