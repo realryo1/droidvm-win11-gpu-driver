@@ -64,6 +64,8 @@ for p in "$ROOT"/patches/dxbc-spirv/*.patch; do
   DS=virtio-d3d11/thirdparty/dxvk/subprojects/dxbc-spirv
   if git -C "$DS" apply --check "$p" 2>/dev/null; then git -C "$DS" apply "$p"
   elif git -C "$DS" apply --reverse --check "$p" 2>/dev/null; then :
+  elif [ "$(basename "$p")" = 0001-normalize-minf10-in-signature.patch ]        && grep -q 'case ir::ScalarType::eMinF10' "$DS/dxbc/dxbc_signature.h"; then
+    echo "skip $(basename "$p"): fixed upstream in another form"
   else echo "ERROR: patch $p does not apply"; exit 1; fi
 done
 
