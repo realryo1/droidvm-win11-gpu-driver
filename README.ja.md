@@ -35,7 +35,7 @@ VirtIO-GPU / VirtIO-Media（VPU）ドライバーの**非公式**自動ビルド
 - **DirectX 9**：専用ドライバーなし（WARP / D3D9On12 へフォールバック）。
 - **OpenGL**：ネイティブ OpenGL ICD 未対応（Zink 未同梱）。
 - **x86（32-bit）**：32-bit x86 UMD は未同梱です。x64 DirectX 11 アプリは ARM64EC 経由で動作しますが、ネイティブ Vulkan を使うアプリや性能重視の用途では可能な限り ARM64 ネイティブ版（例：ARM64 版 OpenJDK）の使用を推奨します。
-- **ホスト側 VA スライス上限（32 コンテキスト）**：Teams や WebView2 など GPU 使用アプリを多数同時に開くと、標準のホスト側 `libvirglrenderer.so` で `out of VA slices (32 contexts)` に達する場合があります（`host/patches/0002-drm2kgsl-128-va-slices.patch` で 128 へ拡張可能）。
+- **ホスト側 VA スライス上限（32 コンテキスト）**：DroidVM 標準のホスト側 `libvirglrenderer.so` は、GPU コンテキストごとに VBO の 1/32（192 GiB の VBO なら 32 個 × 6 GiB）を固定で割り当てます。Windows 11 ゲストはデスクトップと数個のアプリだけで約 30 個を使うため、次のアプリの D3D デバイス作成が失敗します（DroidVM のログに `out of VA slices (32 contexts)`）。`host/` のビルドは既定を 64 個（各 3 GiB）に増やします。VM の環境変数 `DRM2KGSL_VA_SLICES=N` で個数を変えられます。
 
 ## 上流ソースに対するパッチ・変更点
 
@@ -60,7 +60,7 @@ VirtIO-GPU / VirtIO-Media（VPU）ドライバーの**非公式**自動ビルド
   - `vulkan_freedreno.dll` を静的リンク（外部の `libz`/`libwinpthread` 不要）。
 - **ホスト側補助**
   - `.github/workflows/udmabuf.yml`：`msm_vidc` に必要な `msm_prime` 対応 `udmabuf` カーネルモジュール（`android16-6.12` 向け）をビルド。
-  - `host/`：カスタム `libvirglrenderer.so` 用のパッチとスクリプト。
+  - `host/`：カスタムのホスト側 `libvirglrenderer.so`。`host/build-host.sh` が、DroidVM 自身のライブラリのビルド元である Droid-VM/virglrenderer のコミット（`versions.env` の `HOST_VIRGL_COMMIT`）に `host/patches/` を当ててビルドします（`0001`：VA スライスを既定 64 個に、`DRM2KGSL_VA_SLICES` で変更可）。CI も同じスクリプトを使います。`wingpu` ブランチ向けの以前のパッチは `host/patches/archive/` に残してあり、適用しません。
 
 ## 必要な DroidVM 設定・注意点
 

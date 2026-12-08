@@ -50,9 +50,12 @@ Windows 11 25H2 ARM64**.
 - **x86 (32-bit)**: 32-bit x86 UMDs are not bundled yet. x64 DirectX 11 apps
   work via ARM64EC, though native ARM64 builds (e.g. ARM64 OpenJDK for native
   Vulkan) are still recommended where available.
-- **Host VA slice limit (32 contexts)**: opening many GPU-accelerated apps
-  (e.g. Teams / WebView2) may hit `out of VA slices (32 contexts)` on stock
-  host `libvirglrenderer.so`. See `host/patches/0002-drm2kgsl-128-va-slices.patch`.
+- **Host VA slice limit (32 contexts)**: DroidVM's stock host `libvirglrenderer.so`
+  gives each GPU context a fixed 1/32 of its VBO (32 x 6 GiB on a 192 GiB VBO), and a
+  Windows 11 guest already holds about 30 contexts with only the desktop and a few apps
+  open, so the next app's D3D device creation fails (`out of VA slices (32 contexts)`
+  in the DroidVM log). The host build in `host/` raises the default to 64 (3 GiB each);
+  `DRM2KGSL_VA_SLICES=N` in the VM's environment variables picks another count.
 
 ## Patches & changes on top of upstream sources
 
@@ -82,7 +85,11 @@ Exact upstream commits are pinned in [`versions.env`](versions.env) (`*_COMMIT`)
 - **Host helpers**:
   - `.github/workflows/udmabuf.yml`: builds Droid-VM's `udmabuf` kernel module
     with `msm_prime` support for `android16-6.12` (required for `msm_vidc`).
-  - `host/`: patches and scripts for custom `libvirglrenderer.so`.
+  - `host/`: custom host `libvirglrenderer.so`. `host/build-host.sh` builds the
+    Droid-VM/virglrenderer commit DroidVM's own copy is built from (`HOST_VIRGL_COMMIT`
+    in `versions.env`) plus `host/patches/` (`0001`: 64 VA slices by default,
+    `DRM2KGSL_VA_SLICES` to change it); CI does the same. The earlier patches for the
+    `wingpu` branch are kept in `host/patches/archive/` and not applied.
 
 ## Required DroidVM settings
 
