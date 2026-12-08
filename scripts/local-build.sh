@@ -35,8 +35,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$TARGET" in
-  kmd|arm64|arm64ec|all) ;;
-  *) echo "unknown --target=$TARGET (expected: kmd, arm64, arm64ec, all)" >&2; exit 1 ;;
+  kmd|d3d11|arm64|arm64ec|all) ;;
+  *) echo "unknown --target=$TARGET (expected: kmd, d3d11, arm64, arm64ec, all)" >&2; exit 1 ;;
 esac
 
 # Toolchain and caches (never hold canonical repo files)
@@ -108,6 +108,8 @@ LOG="$ORIGIN_ROOT/build-${TARGET}.log"
 echo "[local-build] Fetching upstream sources & applying canonical patches..."
 if [ "$TARGET" = kmd ]; then
   KMD_ONLY=1 "$WORK/scripts/fetch-sources.sh"
+elif [ "$TARGET" = d3d11 ]; then
+  D3D11_ONLY=1 "$WORK/scripts/fetch-sources.sh"
 else
   "$WORK/scripts/fetch-sources.sh"
 fi
@@ -132,6 +134,19 @@ run_arch() {
 case "$TARGET" in
   kmd)
     run_arch arm64 1
+    ;;
+  d3d11)
+    echo "[local-build] Building ARCH=arm64 (D3D11_ONLY=1)..."
+    if ! ARCH=arm64 D3D11_ONLY=1 "$WORK/scripts/build.sh" > "$LOG" 2>&1; then
+      grep -E '^error|error\[' -A14 "$LOG" | head -100 || true
+      tail -30 "$LOG" || true
+      echo "[local-build] Build failed! Full log: $LOG" >&2
+      exit 1
+    fi
+    mkdir -p "$ORIGIN_ROOT/out/arm64"
+    cp "$WORK/out/arm64/dx11um_virtio.dll" "$ORIGIN_ROOT/out/arm64/dx11um_virtio.dll"
+    echo "[local-build] dx11um_virtio.dll copied to $ORIGIN_ROOT/out/arm64/"
+    ls -la "$ORIGIN_ROOT/out/arm64/dx11um_virtio.dll"
     ;;
   arm64)
     run_arch arm64 ""
