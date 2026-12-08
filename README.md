@@ -27,7 +27,9 @@ Windows 11 25H2 ARM64**.
 ### Works (verified on device)
 - **Hardware-accelerated desktop**: `dwm.exe` renders via D3D11 → DXVK → Vulkan
   (Turnip) → Adreno 829. Earlier A8xx UI shadow/font corruption is fixed.
-- **DirectX 10 / 11**: hardware-accelerated D3D11 apps and browsers (Chrome / Edge).
+- **DirectX 10 / 11**: hardware-accelerated D3D11 apps, games, and browsers
+  (Chrome / Edge), for both **native ARM64** and **emulated x64** processes
+  (via ARM64EC UMDs + ARM64X pure forwarder DLLs).
 - **Native ARM64 Vulkan 1.4 (Turnip)**: works directly via `vulkan_freedreno.dll`
   (verified with Minecraft 26.3 on ARM64 OpenJDK 25 + RenderPearl Vulkan at 32 chunks).
 - **Hardware video decode (`virtio_media.sys`)**: built from Droid-VM's
@@ -45,8 +47,9 @@ Windows 11 25H2 ARM64**.
 - **DirectX 12**: device creation still fails (`vkd3d_create_device failed`).
 - **DirectX 9**: no dedicated driver (falls back to WARP / D3D9On12).
 - **OpenGL**: no native OpenGL ICD yet (Zink not bundled).
-- **x64 (ARM64EC) / x86 (32-bit)**: UMDs are ARM64-only for now; use ARM64
-  native builds of apps/runtimes where possible (e.g. ARM64 OpenJDK).
+- **x86 (32-bit)**: 32-bit x86 UMDs are not bundled yet. x64 DirectX 11 apps
+  work via ARM64EC, though native ARM64 builds (e.g. ARM64 OpenJDK for native
+  Vulkan) are still recommended where available.
 - **Host VA slice limit (32 contexts)**: opening many GPU-accelerated apps
   (e.g. Teams / WebView2) may hit `out of VA slices (32 contexts)` on stock
   host `libvirglrenderer.so`. See `host/patches/0002-drm2kgsl-128-va-slices.patch`.
@@ -66,7 +69,12 @@ Exact upstream commits are pinned in [`versions.env`](versions.env) (`*_COMMIT`)
   - `0001`–`0005`: Triton / A8xx fixes (min-precision, ROVs, input signatures, FL 11_0 cap).
   - `0006`: handle VP9 hidden-only (alt-ref) access units without failing decode.
   - `0007`: `PERF60` timing summary for decode pipeline profiling.
+  - `0008`: load `*_arm64ec.dll` Vulkan loader / Turnip ICD in ARM64EC builds.
 - **Packaging**:
+  - **ARM64EC UMD + ARM64X pure forwarder (`package/bin-arm64ec.ps1`, `scripts/build.sh`)**:
+    ships ARM64X forwarder DLLs as `dx11um_virtio.dll` / `dx12um_virtio.dll`
+    routing native ARM64 to `*_arm64.dll` and emulated x64 to `*_arm64ec.dll`
+    (with llvm-mingw ARM64EC weak-entrypoint fix for Mesa Turnip).
   - `package/freedreno_icd.aarch64.json` uses `".\\vulkan_freedreno.dll"` so the
     Windows Vulkan Loader resolves the DLL from the DriverStore directory.
   - Ships `virtio_media.sys` (VPU decode) alongside `virtio_wddm_rs.sys`.

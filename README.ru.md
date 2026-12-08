@@ -26,7 +26,9 @@ Windows 11 25H2 ARM64**.
 ### Работает (проверено на устройстве)
 - **Аппаратно ускоренный рабочий стол**: `dwm.exe` рисует через D3D11 → DXVK →
   Vulkan (Turnip) → Adreno 829. Прежние артефакты теней и шрифтов на A8xx исправлены.
-- **DirectX 10 / 11**: аппаратное ускорение в D3D11-приложениях и браузерах (Chrome / Edge).
+- **DirectX 10 / 11**: аппаратное ускорение в D3D11-приложениях, играх и браузерах
+  (Chrome / Edge) как для **нативных ARM64**, так и для **эмулируемых x64** процессов
+  (через ARM64EC UMD + ARM64X pure forwarder DLL).
 - **Нативный ARM64 Vulkan 1.4 (Turnip)**: работает напрямую через `vulkan_freedreno.dll`
   (проверено в Minecraft 26.3 на ARM64 OpenJDK 25 + RenderPearl Vulkan с дальностью 32 чанка).
 - **Аппаратное декодирование видео (`virtio_media.sys`)**: собирается из ветки
@@ -46,8 +48,9 @@ Windows 11 25H2 ARM64**.
 - **DirectX 12**: создание устройства пока не работает (`vkd3d_create_device failed`).
 - **DirectX 9**: отдельного драйвера нет (используется WARP / D3D9On12).
 - **OpenGL**: нативный OpenGL ICD отсутствует (Zink не включён).
-- **x64 (ARM64EC) / x86 (32-бит)**: UMD пока собираются только под ARM64; по возможности
-  используйте нативные ARM64-сборки приложений и сред выполнения (например, ARM64 OpenJDK).
+- **x86 (32-бит)**: 32-битные x86 UMD пока не включены. x64 DirectX 11-приложения
+  работают через ARM64EC, но для нативного Vulkan и лучшей производительности по
+  возможности рекомендуется использовать нативные ARM64-сборки (например, ARM64 OpenJDK).
 - **Лимит VA-слайсов хоста (32 контекста)**: при одновременном запуске большого числа
   GPU-приложений (например, Teams / WebView2) стандартная `libvirglrenderer.so` может
   упереться в `out of VA slices (32 contexts)`. Для расширения до 128 см.
@@ -68,7 +71,12 @@ Windows 11 25H2 ARM64**.
   - `0001`–`0005`: исправления Triton / A8xx (min-precision, ROVs, сигнатуры входов, ограничение FL 11_0).
   - `0006`: корректная обработка скрытых (alt-ref) access unit в VP9 без сбоя декодирования.
   - `0007`: сводка таймингов `PERF60` для профилирования конвейера декодирования.
+  - `0008`: загрузка `*_arm64ec.dll` (Vulkan Loader / Turnip ICD) в сборках ARM64EC.
 - **Упаковка**:
+  - **ARM64EC UMD + ARM64X pure forwarder (`package/bin-arm64ec.ps1`, `scripts/build.sh`)**:
+    `dx11um_virtio.dll` / `dx12um_virtio.dll` собираются как ARM64X pure forwarder DLL
+    и направляют нативные ARM64-процессы в `*_arm64.dll`, а эмулируемые x64 — в
+    `*_arm64ec.dll` (включая исправление слабых символов llvm-mingw ARM64EC в Mesa Turnip).
   - В `package/freedreno_icd.aarch64.json` используется `".\\vulkan_freedreno.dll"`, чтобы
     Windows Vulkan Loader находил DLL в каталоге DriverStore.
   - В пакет включён `virtio_media.sys` (VPU-декодер) вместе с `virtio_wddm_rs.sys`.

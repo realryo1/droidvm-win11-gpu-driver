@@ -84,6 +84,10 @@ Copy-Item package\freedreno_icd.aarch64.json $drv
 
 $inf = Get-Content package\virtio_wddm_rs.inx -Raw
 $inf = $inf.Replace('%%BUILDDATE%%', (Get-Date).ToUniversalTime().ToString('MM/dd/yyyy')).Replace('%%VERSION%%', $version)
+$ecDir = Join-Path $unc 'out\arm64ec'
+if ((Test-Path "$ecDir\dx11um_virtio_arm64x.dll") -and (Test-Path 'package\bin-arm64ec.ps1')) {
+    $inf = & 'package\bin-arm64ec.ps1' -Inf $inf -Bin $ecDir -Driver $drv
+}
 [IO.File]::WriteAllText((Join-Path $drv 'virtio_wddm_rs.inf'), $inf.Replace("`r`n", "`n").Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
 
 Sign (Get-ChildItem $drv -Include *.sys, *.dll -Recurse).FullName

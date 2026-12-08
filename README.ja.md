@@ -24,7 +24,7 @@ VirtIO-GPU / VirtIO-Media（VPU）ドライバーの**非公式**自動ビルド
 
 ### 動作確認済み
 - **ハードウェアアクセラレーションデスクトップ**：`dwm.exe` が D3D11 → DXVK → Vulkan（Turnip）→ Adreno 829 で描画。以前あった A8xx 系の影・文字崩れは修正済みです。
-- **DirectX 10 / 11**：D3D11 アプリやブラウザ（Chrome / Edge）が GPU で動作します。
+- **DirectX 10 / 11**：**ネイティブ ARM64** および **x64 エミュレーション（ARM64EC UMD＋ARM64X pure forwarder）** の両方で、D3D11 アプリ・ゲームやブラウザ（Chrome / Edge）が GPU ハードウェアアクセラレーションで動作します。
 - **ネイティブ ARM64 Vulkan 1.4（Turnip）**：`vulkan_freedreno.dll` 経由で直接動作します（ARM64 OpenJDK 25 + Minecraft 26.3 の RenderPearl Vulkan で 32 チャンク描画を確認済み）。
 - **ハードウェア動画デコード（`virtio_media.sys`）**：Droid-VM の `wip/winvpu` ブランチからビルド（デコード専用、エンコーダー MFT は除外）。MediaCodec および Qualcomm `msm_vidc`（直接方式、ホスト側に `msm_prime=Y` 対応 `udmabuf` が必要）に対応。VP9 の alt-ref フレーム不具合を修正済みで、4K VP9 / AV1 を低ドロップで再生できます（ゼロコピー取得のためユーザー環境変数 `VIRTIO_WDDM_OWNED=all` を推奨）。
 - **動的解像度変更・縦長解像度・画面回転**：確定モードへのスキャンアウト矩形追従、縦長プリセット（`720x1600`、`1080x2400`、`1216x2688` 等）、0°/90°/180°/270° 回転、有効な scanout のみの申告に対応しています。
@@ -34,7 +34,7 @@ VirtIO-GPU / VirtIO-Media（VPU）ドライバーの**非公式**自動ビルド
 - **DirectX 12**：デバイス作成が失敗します（`vkd3d_create_device failed`）。
 - **DirectX 9**：専用ドライバーなし（WARP / D3D9On12 へフォールバック）。
 - **OpenGL**：ネイティブ OpenGL ICD 未対応（Zink 未同梱）。
-- **x64（ARM64EC） / x86（32-bit）**：UMD は現時点で ARM64 のみです。アプリやランタイムは可能な限り ARM64 ネイティブ版（例：ARM64 版 OpenJDK）を使用してください。
+- **x86（32-bit）**：32-bit x86 UMD は未同梱です。x64 DirectX 11 アプリは ARM64EC 経由で動作しますが、ネイティブ Vulkan を使うアプリや性能重視の用途では可能な限り ARM64 ネイティブ版（例：ARM64 版 OpenJDK）の使用を推奨します。
 - **ホスト側 VA スライス上限（32 コンテキスト）**：Teams や WebView2 など GPU 使用アプリを多数同時に開くと、標準のホスト側 `libvirglrenderer.so` で `out of VA slices (32 contexts)` に達する場合があります（`host/patches/0002-drm2kgsl-128-va-slices.patch` で 128 へ拡張可能）。
 
 ## 上流ソースに対するパッチ・変更点
@@ -52,7 +52,9 @@ VirtIO-GPU / VirtIO-Media（VPU）ドライバーの**非公式**自動ビルド
   - `0001`〜`0005`：Triton / A8xx 向け修正（min-precision、ROV、入力シグネチャ、FL 11_0 上限）。
   - `0006`：VP9 の非表示（alt-ref）のみのアクセスユニットでデコード失敗する問題を修正。
   - `0007`：デコードパイプライン計測用の `PERF60` ログ出力。
+  - `0008`：ARM64EC ビルド時に `*_arm64ec.dll` の Vulkan Loader / Turnip ICD をロードするよう対応。
 - **パッケージング**
+  - **ARM64EC UMD＋ARM64X pure forwarder（`package/bin-arm64ec.ps1`、`scripts/build.sh`）**：`dx11um_virtio.dll` / `dx12um_virtio.dll` を ARM64X pure forwarder として同梱し、ARM64 プロセスは `*_arm64.dll`、x64 エミュレーションプロセスは `*_arm64ec.dll` へ透過的にルーティングします（Mesa Turnip の llvm-mingw ARM64EC 弱シンボル修正を含む）。
   - `package/freedreno_icd.aarch64.json` を `".\\vulkan_freedreno.dll"` に修正し、Windows Vulkan Loader が DriverStore 内から DLL を正しくロードできるようにしています。
   - `virtio_wddm_rs.sys` とあわせて `virtio_media.sys`（VPU デコード）を同梱。
   - `vulkan_freedreno.dll` を静的リンク（外部の `libz`/`libwinpthread` 不要）。
