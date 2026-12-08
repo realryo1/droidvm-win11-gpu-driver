@@ -60,18 +60,21 @@ PY
   cbindgen --config "$K/gpu-wddm/cbindgen.toml" "$K/gpu-wddm/src/uapi.rs" > "$OUT/include/virtio_wddm_uapi.h"
   # /ENTRY is passed here, not via the shared cargo config: media-wdm needs FxDriverEntry,
   # and gpu-wddm's build.rs uses the ignored `cargo:link-arg` key.
-  (cd "$K" && cargo rustc --package virtio-gpu-wddm-rs --lib --target aarch64-pc-windows-msvc -- -C link-arg=/ENTRY:driver_entry)
-  cp "$K/target/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.dll" "$OUT/virtio_wddm_rs.sys"
-  cp "$K/target/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.pdb" "$OUT/" 2>/dev/null || true
+  KMD_TARGET_DIR="${CARGO_TARGET_DIR:-$K/target}"
+  KMD_DIAG_TARGET_DIR="${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR-diag}"
+  KMD_DIAG_TARGET_DIR="${KMD_DIAG_TARGET_DIR:-$K/target-diag}"
+  (cd "$K" && cargo rustc --package virtio-gpu-wddm-rs --lib --target aarch64-pc-windows-msvc --target-dir "$KMD_TARGET_DIR" -- -C link-arg=/ENTRY:driver_entry)
+  cp "$KMD_TARGET_DIR/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.dll" "$OUT/virtio_wddm_rs.sys"
+  cp "$KMD_TARGET_DIR/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.pdb" "$OUT/" 2>/dev/null || true
   # Diagnostic variant: records bring-up checkpoints under
   # HKLM\SYSTEM\CurrentControlSet\Services\VirtioGpu\Parameters\Bringup
   (cd "$K" && cargo rustc --package virtio-gpu-wddm-rs --lib --target aarch64-pc-windows-msvc \
-     --features bringup-diagnostics --target-dir target-diag -- -C link-arg=/ENTRY:driver_entry)
-  cp "$K/target-diag/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.dll" "$OUT/virtio_wddm_rs_diag.sys"
+     --features bringup-diagnostics --target-dir "$KMD_DIAG_TARGET_DIR" -- -C link-arg=/ENTRY:driver_entry)
+  cp "$KMD_DIAG_TARGET_DIR/aarch64-pc-windows-msvc/debug/virtio_gpu_wddm_rs.dll" "$OUT/virtio_wddm_rs_diag.sys"
   # virtio-media (VPU) KMDF driver, present on the wip/winvpu branch.
   if [ -d "$K/media-wdm" ]; then
-    (cd "$K" && cargo build --package virtio-media-wdm --target aarch64-pc-windows-msvc)
-    cp "$K/target/aarch64-pc-windows-msvc/debug/virtio_media_wdm.dll" "$OUT/virtio_media.sys"
+    (cd "$K" && cargo build --package virtio-media-wdm --target aarch64-pc-windows-msvc --target-dir "$KMD_TARGET_DIR")
+    cp "$KMD_TARGET_DIR/aarch64-pc-windows-msvc/debug/virtio_media_wdm.dll" "$OUT/virtio_media.sys"
     cp "$K/media-wdm/virtio_media.inf" "$OUT/virtio_media.inf"
   fi
   endstep
