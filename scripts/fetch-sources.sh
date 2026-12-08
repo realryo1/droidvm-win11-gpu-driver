@@ -40,7 +40,7 @@ if [ -n "${D3D11_ONLY:-}" ]; then
     elif git -C virtio-d3d11 apply --reverse --check "$p" 2>/dev/null; then :
     else echo "ERROR: patch $p does not apply"; exit 1; fi
   done
-  if [ ! -f virtio-d3d11/thirdparty/dxvk/meson.build ]; then
+  if [ -z "${MFT_ONLY:-}" ] && [ ! -f virtio-d3d11/thirdparty/dxvk/meson.build ]; then
     rm -rf virtio-d3d11/thirdparty/dxvk
     git clone -q -b "$DROIDVM_BRANCH" https://github.com/Droid-VM/dxvk virtio-d3d11/thirdparty/dxvk
     git -C virtio-d3d11/thirdparty/dxvk submodule update -q --init --recursive --depth 1

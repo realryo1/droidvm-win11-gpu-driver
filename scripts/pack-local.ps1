@@ -156,11 +156,45 @@ Sign (Join-Path $drv 'virtio_wddm_rs.cat')
 if (Test-Path "$a64\virtio_media.sys") {
     New-Item -ItemType Directory -Force $media | Out-Null
     Copy-Item "$a64\virtio_media.sys" $media
-    $minf = (Get-Content "$a64\virtio_media.inf") |
-        Where-Object { $_ -notmatch '^\s*mft_\w+\.dll' } |
-        ForEach-Object { $_ -replace ',\s*VirtioMedia_Mft_AddReg', '' }
+    $mftDir = Join-Path $Bin 'mft'
+    $hasMft = (Test-Path "$mftDir\mft_h264_encoder_arm64.dll") -and (Test-Path "$mftDir\mft_hevc_encoder_arm64.dll")
+    $minfLines = Get-Content "$a64\virtio_media.inf"
+    if ($hasMft) {
+        Copy-Item "$mftDir\mft_*.dll" $media -Force
+        $extraSrc = @(
+            'mft_h264_encoder_native.dll = 1,,',
+            'mft_h264_encoder_arm64ec.dll = 1,,',
+            'mft_hevc_encoder_native.dll = 1,,',
+            'mft_hevc_encoder_arm64ec.dll = 1,,'
+        )
+        $extraCopy = @(
+            'mft_h264_encoder_native.dll',
+            'mft_h264_encoder_arm64ec.dll',
+            'mft_hevc_encoder_native.dll',
+            'mft_hevc_encoder_arm64ec.dll'
+        )
+        $buildDate = (Get-Date).ToUniversalTime().ToString('MM/dd/yyyy')
+        $minfOut = New-Object System.Collections.Generic.List[string]
+        foreach ($ln in $minfLines) {
+            if ($ln -match '^\s*DriverVer\s*=') {
+                $minfOut.Add("DriverVer = $buildDate,$version")
+                continue
+            }
+            $minfOut.Add($ln)
+            if ($ln -match '^\s*mft_hevc_encoder_x86\.dll\s*=\s*1') {
+                foreach ($e in $extraSrc) { $minfOut.Add($e) }
+            } elseif ($ln -match '^\s*mft_hevc_encoder_x86\.dll\s*$') {
+                foreach ($e in $extraCopy) { $minfOut.Add($e) }
+            }
+        }
+        $minf = $minfOut
+    } else {
+        $minf = $minfLines |
+            Where-Object { $_ -notmatch '^\s*mft_\w+\.dll' } |
+            ForEach-Object { $_ -replace ',\s*VirtioMedia_Mft_AddReg', '' }
+    }
     [IO.File]::WriteAllText((Join-Path $media 'virtio_media.inf'), (($minf -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
-    Sign (Join-Path $media 'virtio_media.sys')
+    Sign (Get-ChildItem $media -Include *.sys, *.dll -Recurse).FullName
     & $inf2cat /driver:$media /os:10_GE_ARM64 /uselocaltime | Out-Null
     if ($LASTEXITCODE) { throw 'Inf2Cat (media) failed' }
     Sign (Join-Path $media 'virtio_media.cat')

@@ -35,8 +35,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$TARGET" in
-  kmd|d3d11|arm64|arm64ec|all) ;;
-  *) echo "unknown --target=$TARGET (expected: kmd, d3d11, arm64, arm64ec, all)" >&2; exit 1 ;;
+  kmd|d3d11|mft|arm64|arm64ec|all) ;;
+  *) echo "unknown --target=$TARGET (expected: kmd, d3d11, mft, arm64, arm64ec, all)" >&2; exit 1 ;;
 esac
 
 # Toolchain and caches (never hold canonical repo files)
@@ -110,6 +110,8 @@ if [ "$TARGET" = kmd ]; then
   KMD_ONLY=1 "$WORK/scripts/fetch-sources.sh"
 elif [ "$TARGET" = d3d11 ]; then
   D3D11_ONLY=1 "$WORK/scripts/fetch-sources.sh"
+elif [ "$TARGET" = mft ]; then
+  D3D11_ONLY=1 MFT_ONLY=1 "$WORK/scripts/fetch-sources.sh"
 else
   "$WORK/scripts/fetch-sources.sh"
 fi
@@ -147,6 +149,20 @@ case "$TARGET" in
     cp "$WORK/out/arm64/dx11um_virtio.dll" "$ORIGIN_ROOT/out/arm64/dx11um_virtio.dll"
     echo "[local-build] dx11um_virtio.dll copied to $ORIGIN_ROOT/out/arm64/"
     ls -la "$ORIGIN_ROOT/out/arm64/dx11um_virtio.dll"
+    ;;
+  mft)
+    echo "[local-build] Building encoder MFTs (arm64/arm64ec/x86 + ARM64X forwarders)..."
+    if ! "$WORK/scripts/build-mft.sh" > "$LOG" 2>&1; then
+      grep -E 'error:' "$LOG" | head -60 || true
+      tail -30 "$LOG" || true
+      echo "[local-build] Build failed! Full log: $LOG" >&2
+      exit 1
+    fi
+    mkdir -p "$ORIGIN_ROOT/out"
+    rm -rf "$ORIGIN_ROOT/out/mft"
+    cp -r "$WORK/out/mft" "$ORIGIN_ROOT/out/mft"
+    echo "[local-build] Encoder MFTs copied to $ORIGIN_ROOT/out/mft"
+    ls -la "$ORIGIN_ROOT/out/mft"
     ;;
   arm64)
     run_arch arm64 ""

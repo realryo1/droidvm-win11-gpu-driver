@@ -1,0 +1,128 @@
+From: Antigravity <antigravity@local>
+Subject: [PATCH] mft: pace HaveOutput and prioritize NeedInput to prevent OBS adv_ffmpeg_output stall
+
+OBS's adv_ffmpeg_output calls avcodec_send_frame() once per video frame and
+skips avcodec_receive_packet() if send_frame returns EAGAIN.  With FFmpeg's
+mfenc on an async hardware MFT:
+- Posting multiple METransformHaveOutput events before ProcessOutput drains
+  one leaves async_have_output > 0, causing subsequent send_frame() calls to
+  return EAGAIN permanently.
+- Posting METransformHaveOutput before METransformNeedInput causes mfenc's
+  event wait in send_frame() to see HaveOutput first and return EAGAIN.
+
+Fix both:
+1. Track `have_output_pending` so at most one METransformHaveOutput is in
+   flight at a time.
+2. Always post METransformNeedInput *before* METransformHaveOutput when both
+   are ready (in both encoder_worker and ProcessOutput).
+3. Gate input admission on host `inflight < DVM_MAX_INFLIGHT` (with
+   `packet_count < 32` cap) and wait up to 50 ms in ProcessInput when all 4
+   host slots are momentarily busy.
+
+diff --git a/mft/droidvm_mft_encoder.c b/mft/droidvm_mft_encoder.c
+--- a/mft/droidvm_mft_encoder.c
++++ b/mft/droidvm_mft_encoder.c
+@@ -162,6 +162,7 @@ typedef struct DvmEncoder {
+     int                               streaming;
+     int                               draining;
+     int                               need_input_posted;
++    int                               have_output_pending;
+     int                               fatal;
+     int                               mf_started;
+     int                               d3d_manager_seen;
+@@ -515,6 +516,6 @@ static DWORD WINAPI encoder_worker(LPVOID arg)
+         session = m->session;
+         can_read = (m->inflight != 0 || (m->drain_requested&&!m->drain_done)) &&
+-                   m->packet_count < DVM_MAX_INFLIGHT;
++                   m->packet_count < 32u;
+         LeaveCriticalSection(&m->lock);
+         if (stop) break;
+         if (!session || !can_read) {
+@@ -548,7 +549,7 @@ static DWORD WINAPI encoder_worker(LPVOID arg)
+                     EnterCriticalSection(&m->lock);
+                     post = prefer_output_event(m) && m->streaming && !m->draining &&
+                            !m->worker_stop && !m->need_input_posted && m->inflight &&
+-                           m->inflight + m->packet_count < DVM_MAX_INFLIGHT &&
++                           m->inflight < DVM_MAX_INFLIGHT && m->packet_count < 32u &&
+                            GetTickCount64() - m->input_tick >= 250;
+                     if (post) m->need_input_posted = 1;
+                     LeaveCriticalSection(&m->lock);
+@@ -630,15 +631,18 @@ static DWORD WINAPI encoder_worker(LPVOID arg)
+                 post = !stop && SUCCEEDED((HRESULT)error) && m->streaming &&
+                        !m->draining && !m->need_input_posted &&
+-                       m->inflight + m->packet_count < DVM_MAX_INFLIGHT;
++                       m->inflight < DVM_MAX_INFLIGHT && m->packet_count < 32u;
+                 if (post) m->need_input_posted = 1;
++                int post_out = !m->have_output_pending;
++                if (post_out) m->have_output_pending = 1;
+                 LeaveCriticalSection(&m->lock);
+                 
+ #ifdef DVM_VENC_METER
+                 encoder_venc_meter_report(m, m->width);
+ #endif
+-                post_event(m, METransformHaveOutput, S_OK);
++                if (post) post_event(m, METransformNeedInput, S_OK);
++                if (post_out)
++                    post_event(m, METransformHaveOutput, S_OK);
+                 if(FAILED((HRESULT)error)){post_event(m,MEError,(HRESULT)error);break;}
+-                if (post) post_event(m, METransformNeedInput, S_OK);
+             } else {
+                 
+             }
+@@ -1241,6 +1246,6 @@ static HRESULT STDMETHODCALLTYPE enc_GetInputStatus(IMFTransform *This,
+     EnterCriticalSection(&m->lock);
+     accept = m->streaming && !m->draining && types_ready(m) &&
+-             m->inflight + m->packet_count < DVM_MAX_INFLIGHT && m->fatal == S_OK;
++             m->inflight < DVM_MAX_INFLIGHT && m->packet_count < 32u && m->fatal == S_OK;
+     LeaveCriticalSection(&m->lock);
+     *flags = accept ? MFT_INPUT_STATUS_ACCEPT_DATA : 0;
+     return S_OK;
+@@ -1295,7 +1300,8 @@ static HRESULT STDMETHODCALLTYPE enc_ProcessMessage_impl(IMFTransform *This,
+         EnterCriticalSection(&m->lock);
+         m->streaming = 1;
+         m->draining = 0;
+-        post = !m->need_input_posted && m->inflight + m->packet_count < DVM_MAX_INFLIGHT;
++        m->have_output_pending = 0;
++        post = !m->need_input_posted && m->inflight < DVM_MAX_INFLIGHT && m->packet_count < 32u;
+         if (post)
+             m->need_input_posted = 1;
+         LeaveCriticalSection(&m->lock);
+@@ -1472,7 +1478,14 @@ static HRESULT STDMETHODCALLTYPE enc_ProcessInput_impl(IMFTransform *This, DWORD
+     EnterCriticalSection(&m->lock);
+     if(m->fatal!=S_OK){hr=m->fatal;LeaveCriticalSection(&m->lock);return hr;}
+     if(!types_ready(m)||!m->session){LeaveCriticalSection(&m->lock);return MF_E_TRANSFORM_TYPE_NOT_SET;}
+-    if(!m->streaming||m->draining||m->inflight+m->packet_count>=DVM_MAX_INFLIGHT){LeaveCriticalSection(&m->lock);return MF_E_NOTACCEPTING;}
++    for (int wait_ms = 0; m->streaming && !m->draining && m->fatal == S_OK &&
++         m->inflight >= DVM_MAX_INFLIGHT && wait_ms < 50; wait_ms++) {
++        LeaveCriticalSection(&m->lock);
++        Sleep(1);
++        EnterCriticalSection(&m->lock);
++    }
++    if(m->fatal!=S_OK){hr=m->fatal;LeaveCriticalSection(&m->lock);return hr;}
++    if(!m->streaming||m->draining||m->inflight>=DVM_MAX_INFLIGHT||m->packet_count>=32u){LeaveCriticalSection(&m->lock);return MF_E_NOTACCEPTING;}
+     w=m->width;h=m->height;y_stride=m->encoder_config.YStride;uv_stride=m->encoder_config.UVStride;uv_offset=m->encoder_config.UVOffset;
+     buffer_id=m->next_buffer_id++;++m->inflight;m->need_input_posted=0;
+     LeaveCriticalSection(&m->lock);
+@@ -1561,7 +1574,7 @@ static HRESULT STDMETHODCALLTYPE enc_ProcessInput_impl(IMFTransform *This, DWORD
+      if(timing_slot<DVM_MAX_INFLIGHT&&m->input_times[timing_slot].tag==tag)m->input_times[timing_slot].queued_qpc=t_done;
+      LeaveCriticalSection(&m->lock);}
+     if(FAILED(hr))goto fail_slot;
+-    EnterCriticalSection(&m->lock);m->pending_ltr=0;if(in.Flags&VM_ENCODER_INPUT_FORCE_KEYFRAME)m->force_keyframe=0;m->frames_in++;m->input_tick=GetTickCount64();if(!prefer_output_event(m) && m->inflight+m->packet_count<DVM_MAX_INFLIGHT&&!m->need_input_posted&&!m->draining){m->need_input_posted=1;post=1;}LeaveCriticalSection(&m->lock);
++    EnterCriticalSection(&m->lock);m->pending_ltr=0;if(in.Flags&VM_ENCODER_INPUT_FORCE_KEYFRAME)m->force_keyframe=0;m->frames_in++;m->input_tick=GetTickCount64();if(!prefer_output_event(m) && m->inflight<DVM_MAX_INFLIGHT&&m->packet_count<32u&&!m->need_input_posted&&!m->draining){m->need_input_posted=1;post=1;}LeaveCriticalSection(&m->lock);
+     if(m->wake_event)SetEvent(m->wake_event);if(post)post_event(m,METransformNeedInput,S_OK);
+     return S_OK;
+ fail_slot:
+@@ -1634,9 +1647,12 @@ static HRESULT STDMETHODCALLTYPE enc_ProcessOutput_impl(IMFTransform *This, DWORD
+         EnterCriticalSection(&m->lock);
+         --m->active_outputs;
+         complete=take_drain_completion(m);
+-        if(m->inflight+m->packet_count<DVM_MAX_INFLIGHT&&!m->need_input_posted&&!m->draining){m->need_input_posted=1;hr=S_OK;}else hr=S_FALSE;
++        int post_more_out = (m->packet_count > 0);
++        m->have_output_pending = post_more_out;
++        if(m->inflight<DVM_MAX_INFLIGHT&&m->packet_count<32u&&!m->need_input_posted&&!m->draining){m->need_input_posted=1;hr=S_OK;}else hr=S_FALSE;
+         LeaveCriticalSection(&m->lock);
+         if(complete)post_event(m,METransformDrainComplete,S_OK);
+         if(hr==S_OK)post_event(m,METransformNeedInput,S_OK);
++        if(post_more_out)post_event(m,METransformHaveOutput,S_OK);
+     }
+     return S_OK;
