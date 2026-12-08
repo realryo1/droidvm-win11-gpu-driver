@@ -58,8 +58,11 @@ if [ "$CLEAN_CACHE" -eq 1 ]; then
   command -v ccache >/dev/null 2>&1 && ccache -C >/dev/null || true
 fi
 
-# Create ephemeral WSL build workspace and guarantee cleanup on exit
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/dvm-drv-build-XXXXXX")
+# Create ephemeral WSL build workspace at a fixed path so Cargo/ccache path
+# fingerprints stay stable across runs, and guarantee cleanup on exit.
+WORK="${TMPDIR:-/tmp}/dvm-drv-build"
+rm -rf "$WORK"
+mkdir -p "$WORK"
 cleanup() {
   local rc=$?
   rm -rf "$WORK"
