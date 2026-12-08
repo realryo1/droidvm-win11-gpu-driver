@@ -33,8 +33,7 @@ if [ -n "${KMD_ONLY:-}" ]; then
   exit 0
 fi
 if [ -n "${D3D11_ONLY:-}" ]; then
-  D3D11_BRANCH=${D3D11_BRANCH:-$DROIDVM_BRANCH}
-  clone https://github.com/Droid-VM/virtio-d3d11 virtio-d3d11 "$D3D11_BRANCH" "${D3D11_COMMIT:-}"
+  clone "https://github.com/Droid-VM/virtio-d3d11" virtio-d3d11 "${D3D11_BRANCH:-$DROIDVM_BRANCH}" "${D3D11_COMMIT:-}"
   for p in "$ROOT"/patches/virtio-d3d11/*.patch; do
     [ -f "$p" ] || continue
     if git -C virtio-d3d11 apply --check "$p" 2>/dev/null; then git -C virtio-d3d11 apply "$p"
@@ -43,23 +42,9 @@ if [ -n "${D3D11_ONLY:-}" ]; then
   done
   if [ ! -f virtio-d3d11/thirdparty/dxvk/meson.build ]; then
     rm -rf virtio-d3d11/thirdparty/dxvk
-    git clone -q -b "$D3D11_BRANCH" https://github.com/Droid-VM/dxvk virtio-d3d11/thirdparty/dxvk
-    DXVK_SHA=$(git -C virtio-d3d11 ls-tree HEAD thirdparty/dxvk | awk '{print $3}')
-    if [ -n "$DXVK_SHA" ] && [ "$(git -C virtio-d3d11/thirdparty/dxvk rev-parse HEAD)" != "$DXVK_SHA" ]; then
-      git -C virtio-d3d11/thirdparty/dxvk fetch -q origin "$DXVK_SHA" && git -C virtio-d3d11/thirdparty/dxvk checkout -q "$DXVK_SHA" \
-        || echo "WARN: dxvk $DXVK_SHA not fetchable, using $D3D11_BRANCH tip"
-    fi
+    git clone -q -b "$DROIDVM_BRANCH" https://github.com/Droid-VM/dxvk virtio-d3d11/thirdparty/dxvk
     git -C virtio-d3d11/thirdparty/dxvk submodule update -q --init --recursive --depth 1
   fi
-  for p in "$ROOT"/patches/dxbc-spirv/*.patch; do
-    [ -f "$p" ] || continue
-    DS=virtio-d3d11/thirdparty/dxvk/subprojects/dxbc-spirv
-    if git -C "$DS" apply --check "$p" 2>/dev/null; then git -C "$DS" apply "$p"
-    elif git -C "$DS" apply --reverse --check "$p" 2>/dev/null; then :
-    elif [ "$(basename "$p")" = 0001-normalize-minf10-in-signature.patch ] && grep -q 'case ir::ScalarType::eMinF10' "$DS/dxbc/dxbc_signature.h"; then
-      echo "skip $(basename "$p"): fixed upstream in another form"
-    else echo "ERROR: patch $p does not apply"; exit 1; fi
-  done
   echo "- virtio-d3d11: $(git -C virtio-d3d11 remote get-url origin) @ $(git -C virtio-d3d11 rev-parse --short=12 HEAD)" > "$SRC/REVISIONS.md"
   cat "$SRC/REVISIONS.md"
   exit 0
@@ -85,24 +70,9 @@ done
 # virtio-d3d11: its dxvk submodule commit only exists in the Droid-VM fork.
 if [ ! -f virtio-d3d11/thirdparty/dxvk/meson.build ]; then
   rm -rf virtio-d3d11/thirdparty/dxvk
-  git clone -q -b "$D3D11_BRANCH" https://github.com/Droid-VM/dxvk virtio-d3d11/thirdparty/dxvk
-  # Pin the commit virtio-d3d11 records for its submodule when it differs from the branch tip.
-  DXVK_SHA=$(git -C virtio-d3d11 ls-tree HEAD thirdparty/dxvk | awk '{print $3}')
-  if [ -n "$DXVK_SHA" ] && [ "$(git -C virtio-d3d11/thirdparty/dxvk rev-parse HEAD)" != "$DXVK_SHA" ]; then
-    git -C virtio-d3d11/thirdparty/dxvk fetch -q origin "$DXVK_SHA" && git -C virtio-d3d11/thirdparty/dxvk checkout -q "$DXVK_SHA" \
-      || echo "WARN: dxvk $DXVK_SHA not fetchable, using $D3D11_BRANCH tip"
-  fi
+  git clone -q -b "$DROIDVM_BRANCH" https://github.com/Droid-VM/dxvk virtio-d3d11/thirdparty/dxvk
   git -C virtio-d3d11/thirdparty/dxvk submodule update -q --init --recursive --depth 1
 fi
-for p in "$ROOT"/patches/dxbc-spirv/*.patch; do
-  [ -f "$p" ] || continue
-  DS=virtio-d3d11/thirdparty/dxvk/subprojects/dxbc-spirv
-  if git -C "$DS" apply --check "$p" 2>/dev/null; then git -C "$DS" apply "$p"
-  elif git -C "$DS" apply --reverse --check "$p" 2>/dev/null; then :
-  elif [ "$(basename "$p")" = 0001-normalize-minf10-in-signature.patch ]        && grep -q 'case ir::ScalarType::eMinF10' "$DS/dxbc/dxbc_signature.h"; then
-    echo "skip $(basename "$p"): fixed upstream in another form"
-  else echo "ERROR: patch $p does not apply"; exit 1; fi
-done
 
 # vkd3d-proton: public submodules + dxil-spirv at a public commit with patch.
 git -C vkd3d-proton submodule update -q --init --depth 1 khronos/SPIRV-Headers khronos/Vulkan-Headers
