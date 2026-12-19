@@ -1,6 +1,6 @@
 # WSL 2 · ARM64 KMD
 
-[English](#english) · [Русский](#русский)
+[English](#english) · [日本語](#日本語) · [Русский](#русский)
 
 ## English
 
@@ -23,6 +23,36 @@ From the repository root in Windows PowerShell, check the source download and pa
 ```
 
 Add `-Distro Ubuntu-24.04` to select a non-default distribution. Alternatively run `bash scripts/local-build.sh` in WSL. Each run uses a temporary Linux directory and needs internet access. Check `out/local-kmd/` for `virtio_wddm_rs.sys`, `virtio_wddm_rs_diag.sys` and `REVISIONS.md`. The full user-mode stack and signing remain in GitHub Actions.
+
+### User-mode targets and local packaging (this fork)
+
+`-Target` picks what to build. `kmd` is the default above. `d3d11` builds the ARM64 and ARM64EC D3D11 UMDs and the encoder MFTs into `out/arm64/` and `out/arm64ec/`. `arm64`, `arm64ec` and `all` run the full architecture build as in CI, except `clspv.exe`. Targets other than `kmd` also need [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) (the `LLVM_MINGW` version in `versions.env`) unpacked to `~/llvm-mingw`, and the full builds need `meson`, `ninja`, `cmake` and `glslangValidator`. The WinSDK download is cached in `~/.cache/dvm/winsdk`.
+
+`scripts/pack-local.ps1` (or `-Pack`) signs and zips the result with `scripts/package.ps1`. Files you did not build locally come from the `bin-*` artifacts of the newest successful CI run on `main` (needs the GitHub CLI `gh`, signed in). It keeps a test certificate and a version counter (`20.15.100.N`) in `%LOCALAPPDATA%\droidvm-gpu-local`, builds no installer, and writes `dist-local\DroidVM-GPU-driver.zip`; install it with `package\install.ps1`. The ARM64EC part needs Visual Studio 2022 with the ARM64 C++ tools.
+
+```powershell
+.\scripts\local-build.ps1 -Target d3d11 -Pack
+```
+
+## 日本語
+
+上流の [PR #5](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/5) を元にした、WSL 2 でのローカルビルドです。ビルドごとに Linux 側の一時ディレクトリで作業し、終了時に削除します。インターネット接続が必要です。
+
+準備は英語の節の最初のコマンドと同じです（Ubuntu 24.04 以降の WSL 2 と、Ubuntu 内の rustup）。`kmd` 以外のターゲットには、`versions.env` の `LLVM_MINGW` の版の [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) を `~/llvm-mingw` に展開しておく必要があります。フルビルドにはさらに `meson`、`ninja`、`cmake`、`glslangValidator` が要ります。
+
+```powershell
+.\scripts\local-build.ps1 -FetchOnly          # ソースの取得とパッチの適用だけ確認
+.\scripts\local-build.ps1                     # ARM64 カーネルドライバー → out\local-kmd\
+.\scripts\local-build.ps1 -Target d3d11 -Pack # D3D11 UMD＋エンコーダー MFT → 署名済み zip
+```
+
+| `-Target` | 内容 | 出力先 |
+|---|---|---|
+| `kmd`（既定） | ARM64 カーネルドライバー（通常版と診断版） | `out\local-kmd\` |
+| `d3d11` | ARM64・ARM64EC の D3D11 UMD とエンコーダー MFT | `out\arm64\`、`out\arm64ec\` |
+| `arm64` / `arm64ec` / `all` | CI と同じそのアーキテクチャのフルビルド（`clspv.exe` を除く） | `out\<arch>\` |
+
+`scripts\pack-local.ps1`（または `-Pack`）は `scripts\package.ps1` で署名して zip にします。手元でビルドしていないファイルは、`main` で最後に成功した CI の成果物（`bin-*`）から補います（GitHub CLI `gh` のログインが必要）。テスト証明書とバージョンの連番（`20.15.100.N`）は `%LOCALAPPDATA%\droidvm-gpu-local` に保存します。インストーラーは作らず、`dist-local\DroidVM-GPU-driver.zip` を出力します。`package\install.ps1` でインストールしてください。ARM64EC 部分の処理には、ARM64 用 C++ ツール入りの Visual Studio 2022 が必要です。
 
 ## Русский
 

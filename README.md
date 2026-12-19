@@ -1,6 +1,6 @@
 # DroidVM GPU · Windows 11 ARM64
 
-[English](#english) · [Русский](#русский)
+[English](#english) · [日本語](README.ja.md) · [Русский](#русский)
 
 ## English
 
@@ -32,6 +32,10 @@ Unofficial VirtIO-GPU driver for **Windows 11 ARM64 in DroidVM**. Original drive
 
 - [Nguyễn Văn Khánh (@KhanhNguyen9872)](https://github.com/KhanhNguyen9872) — build 104, [OpenGL and OpenCL](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/14), [WDDM crash fix](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/15) and [cursor rotation](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/17).
 - [@realryo1](https://github.com/realryo1) — [Vulkan ICD path fix](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/2) and proposed changes for [display rotation](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/3), [video decoding](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/4) and [x64 DirectX 11](https://github.com/Gl1ch5/droidvm-win11-gpu-driver/pull/6).
+
+### This fork
+
+[realryo1/droidvm-win11-gpu-driver](https://github.com/realryo1/droidvm-win11-gpu-driver) follows upstream `main` and adds: Task Manager Video Decode/Encode graphs (KMD `0018`, D3D11 `0012`/`0013`), hardware encoder MFTs usable from x64 apps such as OBS Studio (ARM64X forwarders) with FFmpeg fixes (`0014`/`0015`), a present-event fix (`0016`), local `d3d11`/full builds with `scripts/pack-local.ps1` ([docs/WSL.md](docs/WSL.md)) and a workflow for the host `udmabuf` module. Details in Japanese: [README.ja.md](README.ja.md).
 
 ### Changes on top of the authors' sources (for DroidVM dev)
 - `vulkan_freedreno.dll` is linked statically (otherwise it failed to load: libz/libwinpthread);
