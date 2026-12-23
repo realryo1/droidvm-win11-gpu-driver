@@ -96,6 +96,9 @@ if ((Test-Path $mediaSys) -and (Test-Path $mediaInf)) {
     }
     $minf = New-Object System.Collections.Generic.List[string]
     foreach ($ln in Get-Content $mediaInf) {
+        # Stamp the package version: the source INF keeps a fixed DriverVer, so Windows
+        # would keep an already installed package with a newer date or version.
+        if ($ln -match '^\s*DriverVer\s*=') { $ln = "DriverVer = $((Get-Date).ToUniversalTime().ToString('MM/dd/yyyy')),$driverVersion" }
         $minf.Add($ln)
         if ($ln -match '^\s*mft_hevc_encoder_x86\.dll\s*=\s*1') { foreach ($f in $fwd) { $minf.Add("$f = 1,,") } }
         elseif ($ln -match '^\s*mft_hevc_encoder_x86\.dll\s*$') { foreach ($f in $fwd) { $minf.Add($f) } }
